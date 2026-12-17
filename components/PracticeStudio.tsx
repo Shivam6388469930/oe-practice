@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   SET_METADATA,
   sampleMcqQuestions,
-} from "@/lib/oe-question-bank";
+} from "@/lib/oe-sampling";
 import { evaluateOeWriting } from "@/lib/oe-evaluator";
 import {
   AppUser,

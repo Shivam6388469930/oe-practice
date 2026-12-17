@@ -7,7 +7,7 @@ import {
   pickNextRotatedSet,
   sampleMcqQuestions,
   sampleWritingPrompts,
-} from "@/lib/oe-question-bank";
+} from "@/lib/oe-sampling";
 import { evaluateOeWriting } from "@/lib/oe-evaluator";
 import {
   AppUser,

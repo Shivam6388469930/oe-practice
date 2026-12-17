@@ -5,7 +5,7 @@ import {
   ALL_COMPETENCIES,
   SET_METADATA,
   shuffleArray,
-} from "@/lib/oe-question-bank";
+} from "@/lib/oe-sampling";
 import {
   AppUser,
   AttemptRecord,
@@ -39,7 +39,6 @@ interface AdminStudioProps {
   attempts: AttemptRecord[];
   topicWrites: TopicWriteSubmission[];
   onUpdateSettings: (next: PlatformSettings) => void;
-  onSeedData: (mode: "merge" | "reset") => void;
   onAddMcq: (q: McqQuestion) => void;
   onBulkImportMcqs: (qs: McqQuestion[]) => void;
   onDeleteMcq: (id: string) => void;
@@ -68,7 +67,6 @@ export default function AdminStudio({
   attempts,
   topicWrites,
   onUpdateSettings,
-  onSeedData,
   onAddMcq,
   onBulkImportMcqs,
   onDeleteMcq,
@@ -83,7 +81,6 @@ export default function AdminStudio({
   onClearAttempts,
 }: AdminStudioProps) {
   const [section, setSection] = useState<AdminSection>("seed-questions");
-  const [seedNotice, setSeedNotice] = useState("");
 
   // Question Bank Inspector & Add Form
   const [inspectSet, setInspectSet] = useState<QuestionSetId>("set-1");
@@ -129,16 +126,6 @@ export default function AdminStudio({
     topics[0]?.id ?? "topic-clarity"
   );
   const [svEmbedInQuiz, setSvEmbedInQuiz] = useState<boolean>(true);
-
-  const handleSeedClick = (mode: "merge" | "reset") => {
-    onSeedData(mode);
-    setSeedNotice(
-      mode === "merge"
-        ? "Seeded all default Topics, 30 Set A/B/C Questions, Writing Prompts, and Live Surveys (existing custom items preserved)."
-        : "Reset and re-seeded all Question Sets, Topics, Writing Prompts, and Live Surveys to factory defaults."
-    );
-    window.setTimeout(() => setSeedNotice(""), 5000);
-  };
 
   const handleCreateQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,37 +322,20 @@ export default function AdminStudio({
               Admin Control Center · {currentUser.name}
             </span>
             <h2 className="mt-2 text-xl font-bold text-slate-900">
-              Admin Seed, Topic, Survey &amp; Employee Data Studio
+              Admin Question Bank, Topic, Survey &amp; Employee Data Studio
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Seed question sets (A/B/C), manage OE topics and writing prompts,
-              publish live surveys inside quizzes, and inspect employee data.
+              Manage question sets (A/B/C) directly in MongoDB Atlas, create OE
+              topics &amp; writing prompts, publish live surveys inside quizzes,
+              and inspect employee data.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handleSeedClick("merge")}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
-            >
-              Seed / Restore Default Data
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSeedClick("reset")}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Reset Bank to Factory Seed
-            </button>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
+            Connected to MongoDB Atlas · {mcqs.length} MCQs · {topics.length}{" "}
+            Topics · {surveys.length} Surveys
           </div>
         </div>
-
-        {seedNotice && (
-          <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
-            {seedNotice}
-          </p>
-        )}
 
         <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
           <button

@@ -1,34 +1,12 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
-import {
-  adminSeedTrainingData,
-  loadAttempts,
-  loadMcqs,
-  loadPresets,
-  loadSessionUser,
-  loadSettings,
-  loadSurveyResponses,
-  loadSurveys,
-  loadTopicWrites,
-  loadTopics,
-  loadUsers,
-  loadWritingPrompts,
-  saveAttempts,
-  saveMcqs,
-  savePresets,
-  saveSessionUser,
-  saveSettings,
-  saveSurveyResponses,
-  saveSurveys,
-  saveTopicWrites,
-  saveTopics,
-  saveUsers,
-  saveWritingPrompts,
-} from "@/lib/oe-storage";
+import React, { useCallback, useEffect, useState } from "react";
+import { apiRequest } from "@/lib/api-client";
+import { DEFAULT_SETTINGS } from "@/lib/oe-sampling";
 import {
   AppUser,
   AttemptRecord,
+  BootstrapPayload,
   EmployeeQuizPreset,
   LiveSurveyQuestion,
   LiveSurveyResponse,
@@ -54,72 +32,108 @@ import PracticeStudio from "./PracticeStudio";
 
 type AppTab = "practice" | "quizzes" | "surveys" | "admin";
 
-const emptySubscribe = () => () => {};
-
 export default function OePlatformApp() {
-  const isClient = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
+  const [loading, setLoading] = useState<boolean>(true);
+  const [apiError, setApiError] = useState<string>("");
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>("practice");
 
-  if (!isClient) {
+  const [users, setUsers] = useState<AppUser[]>([]);
+  const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
+  const [topics, setTopics] = useState<OeTopic[]>([]);
+  const [mcqs, setMcqs] = useState<McqQuestion[]>([]);
+  const [writingPrompts, setWritingPrompts] = useState<WritingPrompt[]>([]);
+  const [surveys, setSurveys] = useState<LiveSurveyQuestion[]>([]);
+  const [surveyResponses, setSurveyResponses] = useState<LiveSurveyResponse[]>(
+    []
+  );
+  const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
+  const [presets, setPresets] = useState<EmployeeQuizPreset[]>([]);
+  const [topicWrites, setTopicWrites] = useState<TopicWriteSubmission[]>([]);
+
+  const applyBootstrap = useCallback((boot: BootstrapPayload) => {
+    setCurrentUser(boot.user);
+    setSettings(boot.settings);
+    setTopics(boot.topics);
+    setMcqs(boot.mcqs);
+    setWritingPrompts(boot.writingPrompts);
+    setSurveys(boot.surveys);
+    setSurveyResponses(boot.surveyResponses);
+    setAttempts(boot.attempts);
+    setPresets(boot.presets);
+    setTopicWrites(boot.topicWrites);
+    setUsers(boot.users);
+    setActiveTab(boot.user.role === "admin" ? "admin" : "practice");
+  }, []);
+
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true);
+    setApiError("");
+    try {
+      const me = await apiRequest<{ user: AppUser | null }>("/api/auth/me");
+      if (!me.user) {
+        setCurrentUser(null);
+        return;
+      }
+      const boot = await apiRequest<BootstrapPayload>("/api/bootstrap");
+      applyBootstrap(boot);
+    } catch (err) {
+      setApiError(
+        err instanceof Error ? err.message : "Failed to connect to MongoDB Atlas."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [applyBootstrap]);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<{ user: AppUser | null }>("/api/auth/me")
+      .then(async (me) => {
+        if (cancelled) return;
+        if (!me.user) {
+          setCurrentUser(null);
+          return;
+        }
+        const boot = await apiRequest<BootstrapPayload>("/api/bootstrap");
+        if (!cancelled) applyBootstrap(boot);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setApiError(
+            err instanceof Error
+              ? err.message
+              : "Failed to connect to MongoDB Atlas."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyBootstrap]);
+
+  const handleAuthenticated = async (user: AppUser) => {
+    setCurrentUser(user);
+    await loadWorkspace();
+  };
+
+  const handleLogout = async () => {
+    await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => { });
+    setCurrentUser(null);
+  };
+
+  if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm font-semibold text-slate-600 shadow-sm">
-          Loading OE Writing Practice Platform...
+          Loading...
         </div>
       </div>
     );
   }
-
-  return <OePlatformInner />;
-}
-
-function OePlatformInner() {
-  const [users, setUsers] = useState<AppUser[]>(() => loadUsers());
-  const [currentUser, setCurrentUser] = useState<AppUser | null>(() =>
-    loadSessionUser()
-  );
-  const [activeTab, setActiveTab] = useState<AppTab>(() => {
-    const u = loadSessionUser();
-    return u?.role === "admin" ? "admin" : "practice";
-  });
-
-  const [settings, setSettings] = useState<PlatformSettings>(() =>
-    loadSettings()
-  );
-  const [topics, setTopics] = useState<OeTopic[]>(() => loadTopics());
-  const [mcqs, setMcqs] = useState<McqQuestion[]>(() => loadMcqs());
-  const [writingPrompts, setWritingPrompts] = useState<WritingPrompt[]>(() =>
-    loadWritingPrompts()
-  );
-  const [surveys, setSurveys] = useState<LiveSurveyQuestion[]>(() =>
-    loadSurveys()
-  );
-  const [surveyResponses, setSurveyResponses] = useState<LiveSurveyResponse[]>(
-    () => loadSurveyResponses()
-  );
-  const [attempts, setAttempts] = useState<AttemptRecord[]>(() =>
-    loadAttempts()
-  );
-  const [presets, setPresets] = useState<EmployeeQuizPreset[]>(() =>
-    loadPresets()
-  );
-  const [topicWrites, setTopicWrites] = useState<TopicWriteSubmission[]>(() =>
-    loadTopicWrites()
-  );
-
-  const handleAuthenticated = (user: AppUser, updatedUsers?: AppUser[]) => {
-    if (updatedUsers) setUsers(updatedUsers);
-    setCurrentUser(user);
-    setActiveTab(user.role === "admin" ? "admin" : "practice");
-  };
-
-  const handleLogout = () => {
-    saveSessionUser(null);
-    setCurrentUser(null);
-  };
 
   if (!currentUser) {
     return (
@@ -131,147 +145,269 @@ function OePlatformInner() {
     );
   }
 
-  // ==================== HANDLERS ====================
-  const handleUpdateSettings = (next: PlatformSettings) => {
+  // ==================== API-BACKED MUTATIONS ====================
+  const notifyError = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : "Database request failed.";
+    setApiError(msg);
+    window.setTimeout(() => setApiError(""), 5000);
+  };
+
+  const handleUpdateSettings = async (next: PlatformSettings) => {
     setSettings(next);
-    saveSettings(next);
-  };
-
-  const handleSeedData = (mode: "merge" | "reset") => {
-    const seeded = adminSeedTrainingData(mode);
-    setTopics(seeded.topics);
-    setMcqs(seeded.mcqs);
-    setWritingPrompts(seeded.writingPrompts);
-    setSurveys(seeded.surveys);
-  };
-
-  const handleAddMcq = (q: McqQuestion) => {
-    const next = [q, ...mcqs];
-    setMcqs(next);
-    saveMcqs(next);
-  };
-
-  const handleBulkImportMcqs = (qs: McqQuestion[]) => {
-    const next = [...qs, ...mcqs];
-    setMcqs(next);
-    saveMcqs(next);
-  };
-
-  const handleDeleteMcq = (id: string) => {
-    const next = mcqs.filter((q) => q.id !== id);
-    setMcqs(next);
-    saveMcqs(next);
-  };
-
-  const handleAddTopic = (t: OeTopic) => {
-    const next = [...topics, t];
-    setTopics(next);
-    saveTopics(next);
-  };
-
-  const handleDeleteTopic = (id: string) => {
-    const next = topics.filter((t) => t.id !== id);
-    setTopics(next);
-    saveTopics(next);
-  };
-
-  const handleAddWritingPrompt = (p: WritingPrompt) => {
-    const next = [p, ...writingPrompts];
-    setWritingPrompts(next);
-    saveWritingPrompts(next);
-  };
-
-  const handleDeleteWritingPrompt = (id: string) => {
-    const next = writingPrompts.filter((p) => p.id !== id);
-    setWritingPrompts(next);
-    saveWritingPrompts(next);
-  };
-
-  const handleAddSurvey = (s: LiveSurveyQuestion) => {
-    const next = [s, ...surveys];
-    setSurveys(next);
-    saveSurveys(next);
-  };
-
-  const handleToggleSurvey = (id: string, field: "active" | "embedInQuiz") => {
-    const next = surveys.map((s) =>
-      s.id === id ? { ...s, [field]: !s[field] } : s
-    );
-    setSurveys(next);
-    saveSurveys(next);
-  };
-
-  const handleDeleteSurvey = (id: string) => {
-    const next = surveys.filter((s) => s.id !== id);
-    setSurveys(next);
-    saveSurveys(next);
-  };
-
-  const handleSubmitSurveyResponse = (resp: LiveSurveyResponse) => {
-    // Update existing response for same user+survey (for pulse/rating) or append for open
-    const targetSurvey = surveys.find((s) => s.id === resp.surveyId);
-    let next: LiveSurveyResponse[];
-    if (targetSurvey?.surveyType === "open") {
-      next = [resp, ...surveyResponses];
-    } else {
-      const filtered = surveyResponses.filter(
-        (r) => !(r.surveyId === resp.surveyId && r.userId === resp.userId)
-      );
-      next = [resp, ...filtered];
+    try {
+      await apiRequest("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify(next),
+      });
+    } catch (err) {
+      notifyError(err);
     }
-    setSurveyResponses(next);
-    saveSurveyResponses(next);
   };
 
-  const handleRecordAttempt = (attempt: AttemptRecord) => {
-    const next = [attempt, ...attempts];
-    setAttempts(next);
-    saveAttempts(next);
+  const handleAddMcq = async (q: McqQuestion) => {
+    try {
+      const res = await apiRequest<{ questions: McqQuestion[] }>(
+        "/api/questions",
+        {
+          method: "POST",
+          body: JSON.stringify(q),
+        }
+      );
+      setMcqs((prev) => [...res.questions, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleDeleteAttempt = (attemptId: string) => {
-    const next = attempts.filter((a) => a.attemptId !== attemptId);
-    setAttempts(next);
-    saveAttempts(next);
+  const handleBulkImportMcqs = async (qs: McqQuestion[]) => {
+    try {
+      const res = await apiRequest<{ questions: McqQuestion[] }>(
+        "/api/questions",
+        {
+          method: "POST",
+          body: JSON.stringify({ questions: qs }),
+        }
+      );
+      setMcqs((prev) => [...res.questions, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleClearAttempts = () => {
-    setAttempts([]);
-    saveAttempts([]);
+  const handleDeleteMcq = async (id: string) => {
+    try {
+      await apiRequest(`/api/questions/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      setMcqs((prev) => prev.filter((q) => q.id !== id));
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleSavePreset = (preset: EmployeeQuizPreset) => {
-    const next = [preset, ...presets];
-    setPresets(next);
-    savePresets(next);
+  const handleAddTopic = async (t: OeTopic) => {
+    try {
+      const res = await apiRequest<{ topic: OeTopic }>("/api/topics", {
+        method: "POST",
+        body: JSON.stringify(t),
+      });
+      setTopics((prev) => [...prev, res.topic]);
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleDeletePreset = (presetId: string) => {
-    const next = presets.filter((p) => p.id !== presetId);
-    setPresets(next);
-    savePresets(next);
+  const handleDeleteTopic = async (id: string) => {
+    try {
+      await apiRequest(`/api/topics/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      setTopics((prev) => prev.filter((t) => t.id !== id));
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleSaveTopicWrite = (submission: TopicWriteSubmission) => {
-    const next = [submission, ...topicWrites];
-    setTopicWrites(next);
-    saveTopicWrites(next);
+  const handleAddWritingPrompt = async (p: WritingPrompt) => {
+    try {
+      const res = await apiRequest<{ writingPrompt: WritingPrompt }>(
+        "/api/writing-prompts",
+        {
+          method: "POST",
+          body: JSON.stringify(p),
+        }
+      );
+      setWritingPrompts((prev) => [res.writingPrompt, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
-  const handleToggleUserTopicAssignment = (userId: string, topicId: string) => {
-    const nextUsers = users.map((u) => {
-      if (u.id !== userId) return u;
-      const existing = u.assignedTopicIds ?? [];
-      const updatedTopics = existing.includes(topicId)
-        ? existing.filter((id) => id !== topicId)
-        : [...existing, topicId];
-      return { ...u, assignedTopicIds: updatedTopics };
-    });
-    setUsers(nextUsers);
-    saveUsers(nextUsers);
-    if (currentUser.id === userId) {
-      const updatedMe = nextUsers.find((u) => u.id === userId);
-      if (updatedMe) setCurrentUser(updatedMe);
+  const handleDeleteWritingPrompt = async (id: string) => {
+    try {
+      await apiRequest(`/api/writing-prompts/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      setWritingPrompts((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleAddSurvey = async (s: LiveSurveyQuestion) => {
+    try {
+      const res = await apiRequest<{ survey: LiveSurveyQuestion }>(
+        "/api/surveys",
+        {
+          method: "POST",
+          body: JSON.stringify(s),
+        }
+      );
+      setSurveys((prev) => [res.survey, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleToggleSurvey = async (
+    id: string,
+    field: "active" | "embedInQuiz"
+  ) => {
+    try {
+      const res = await apiRequest<{ survey: LiveSurveyQuestion }>(
+        `/api/surveys/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ field }),
+        }
+      );
+      setSurveys((prev) => prev.map((s) => (s.id === id ? res.survey : s)));
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteSurvey = async (id: string) => {
+    try {
+      await apiRequest(`/api/surveys/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      setSurveys((prev) => prev.filter((s) => s.id !== id));
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleSubmitSurveyResponse = async (resp: LiveSurveyResponse) => {
+    try {
+      const res = await apiRequest<{ surveyResponses: LiveSurveyResponse[] }>(
+        "/api/survey-responses",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            surveyId: resp.surveyId,
+            answer: resp.answer,
+            rating: resp.rating,
+          }),
+        }
+      );
+      setSurveyResponses(res.surveyResponses);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleRecordAttempt = async (attempt: AttemptRecord) => {
+    try {
+      const res = await apiRequest<{ attempt: AttemptRecord }>("/api/attempts", {
+        method: "POST",
+        body: JSON.stringify(attempt),
+      });
+      setAttempts((prev) => [res.attempt, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteAttempt = async (attemptId: string) => {
+    try {
+      await apiRequest(`/api/attempts/${encodeURIComponent(attemptId)}`, {
+        method: "DELETE",
+      });
+      setAttempts((prev) => prev.filter((a) => a.attemptId !== attemptId));
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleClearAttempts = async () => {
+    try {
+      await apiRequest("/api/attempts", { method: "DELETE" });
+      setAttempts([]);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleSavePreset = async (preset: EmployeeQuizPreset) => {
+    try {
+      const res = await apiRequest<{ preset: EmployeeQuizPreset }>(
+        "/api/presets",
+        {
+          method: "POST",
+          body: JSON.stringify(preset),
+        }
+      );
+      setPresets((prev) => [res.preset, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    try {
+      await apiRequest(`/api/presets/${encodeURIComponent(presetId)}`, {
+        method: "DELETE",
+      });
+      setPresets((prev) => prev.filter((p) => p.id !== presetId));
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleSaveTopicWrite = async (submission: TopicWriteSubmission) => {
+    try {
+      const res = await apiRequest<{ submission: TopicWriteSubmission }>(
+        "/api/topic-writes",
+        {
+          method: "POST",
+          body: JSON.stringify(submission),
+        }
+      );
+      setTopicWrites((prev) => [res.submission, ...prev]);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleToggleUserTopicAssignment = async (
+    userId: string,
+    topicId: string
+  ) => {
+    try {
+      const res = await apiRequest<{ user: AppUser }>(
+        `/api/users/${encodeURIComponent(userId)}/topics`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ topicId }),
+        }
+      );
+      setUsers((prev) => prev.map((u) => (u.id === userId ? res.user : u)));
+      if (currentUser.id === userId) {
+        setCurrentUser(res.user);
+      }
+    } catch (err) {
+      notifyError(err);
     }
   };
 
@@ -289,8 +425,7 @@ function OePlatformInner() {
                 {settings.programTitle}
               </h1>
               <p className="text-xs text-slate-500">
-                {settings.organizationName} · Topic-Wise Training &amp; Live
-                Surveys
+                {settings.organizationName} · MongoDB Atlas Backend
               </p>
             </div>
           </div>
@@ -301,11 +436,10 @@ function OePlatformInner() {
                 <button
                   type="button"
                   onClick={() => setActiveTab("admin")}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
-                    activeTab === "admin"
-                      ? "bg-amber-500 text-slate-950 shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${activeTab === "admin"
+                    ? "bg-amber-500 text-slate-950 shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
                 >
                   <SlidersIcon className="h-4 w-4" />
                   Admin Studio
@@ -315,11 +449,10 @@ function OePlatformInner() {
               <button
                 type="button"
                 onClick={() => setActiveTab("practice")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
-                  activeTab === "practice"
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${activeTab === "practice"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
               >
                 <BookOpenIcon className="h-4 w-4" />
                 Topic Practice &amp; Write
@@ -328,11 +461,10 @@ function OePlatformInner() {
               <button
                 type="button"
                 onClick={() => setActiveTab("quizzes")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
-                  activeTab === "quizzes"
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${activeTab === "quizzes"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
               >
                 <LayersIcon className="h-4 w-4" />
                 My Quizzes
@@ -341,11 +473,10 @@ function OePlatformInner() {
               <button
                 type="button"
                 onClick={() => setActiveTab("surveys")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
-                  activeTab === "surveys"
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${activeTab === "surveys"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
               >
                 <PollIcon className="h-4 w-4" />
                 Live Surveys
@@ -379,6 +510,12 @@ function OePlatformInner() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
+        {apiError && (
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
+            {apiError}
+          </div>
+        )}
+
         {activeTab === "admin" && currentUser.role === "admin" && (
           <AdminStudio
             currentUser={currentUser}
@@ -392,7 +529,6 @@ function OePlatformInner() {
             attempts={attempts}
             topicWrites={topicWrites}
             onUpdateSettings={handleUpdateSettings}
-            onSeedData={handleSeedData}
             onAddMcq={handleAddMcq}
             onBulkImportMcqs={handleBulkImportMcqs}
             onDeleteMcq={handleDeleteMcq}

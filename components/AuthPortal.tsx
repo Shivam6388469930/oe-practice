@@ -1,14 +1,27 @@
 "use client";
 
-import React, { useState } from "react";
-import { authenticateUser, registerUser } from "@/lib/oe-storage";
+import React, { useEffect, useState } from "react";
+import { apiRequest } from "@/lib/api-client";
 import { AppUser, UserRole } from "@/lib/oe-types";
 import { ShieldCheckIcon, SparklesIcon, UsersIcon } from "./Icons";
 
 interface AuthPortalProps {
   organizationName: string;
   programTitle: string;
-  onAuthenticated: (user: AppUser, updatedUsers?: AppUser[]) => void;
+  onAuthenticated: (user: AppUser) => void;
+}
+
+interface HealthState {
+  checked: boolean;
+  ok: boolean;
+  configured: boolean;
+  error?: string;
+  counts?: {
+    users: number;
+    topics: number;
+    questions: number;
+    surveys: number;
+  };
 }
 
 export default function AuthPortal({
@@ -17,6 +30,11 @@ export default function AuthPortal({
   onAuthenticated,
 }: AuthPortalProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [health, setHealth] = useState<HealthState>({
+    checked: false,
+    ok: false,
+    configured: false,
+  });
 
   // Login State
   const [identifier, setIdentifier] = useState("");
@@ -30,31 +48,58 @@ export default function AuthPortal({
   const [department, setDepartment] = useState("Operations");
   const [regPassword, setRegPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then(async (r) => {
+        const data = await r.json();
+        if (!active) return;
+        setHealth({
+          checked: true,
+          ok: Boolean(data.ok),
+          configured: Boolean(data.configured),
+          error: data.error,
+          counts: data.counts,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setHealth({
+          checked: true,
+          ok: false,
+          configured: false,
+          error: "Could not reach backend health endpoint.",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier.trim() || !loginPassword) {
       setError("Please enter your Email / Employee ID and password.");
       return;
     }
-    const res = authenticateUser(identifier, loginPassword);
-    if (res.error || !res.user) {
-      setError(res.error ?? "Login failed.");
-      return;
-    }
+    setSubmitting(true);
     setError("");
-    onAuthenticated(res.user);
-  };
-
-  const handleQuickDemoLogin = (demoId: string, demoPass: string) => {
-    const res = authenticateUser(demoId, demoPass);
-    if (res.user) {
-      setError("");
-      onAuthenticated(res.user);
+    try {
+      const data = await apiRequest<{ user: AppUser }>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ identifier, password: loginPassword }),
+      });
+      onAuthenticated(data.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
       !name.trim() ||
@@ -67,20 +112,26 @@ export default function AuthPortal({
       );
       return;
     }
-    const res = registerUser({
-      name,
-      email,
-      employeeId,
-      department,
-      role,
-      password: regPassword,
-    });
-    if (res.error || !res.user) {
-      setError(res.error ?? "Registration failed.");
-      return;
-    }
+    setSubmitting(true);
     setError("");
-    onAuthenticated(res.user, res.users);
+    try {
+      const data = await apiRequest<{ user: AppUser }>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          email,
+          employeeId,
+          department,
+          role,
+          password: regPassword,
+        }),
+      });
+      onAuthenticated(data.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registration failed.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -97,67 +148,80 @@ export default function AuthPortal({
               {programTitle}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              Interactive OE writing practice, topic-wise training, rotating
-              3-set quizzes with shuffled options, live pulse surveys, and
-              real-time rubric evaluation.
+              Full-stack MongoDB Atlas OE training hub: topic-wise practice,
+              3-set shuffled quizzes, live embedded pulse surveys, and real-time
+              writing evaluation.
             </p>
 
             <ul className="mt-6 space-y-3 text-xs text-slate-300">
               <li className="flex items-start gap-2.5">
                 <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
                 <span>
-                  <strong className="text-white">Admin Role:</strong> Seed 3
-                  question sets, manage topics, add questions &amp; live surveys,
-                  and inspect employee data.
+                  <strong className="text-white">MongoDB Atlas Backend:</strong>{" "}
+                  All users, topics, Set A/B/C questions, surveys, and employee
+                  quiz records live in MongoDB Atlas.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-400" />
                 <span>
-                  <strong className="text-white">Employee (User) Role:</strong>{" "}
-                  Topic-wise quiz practice, topic writing with live evaluation,
-                  manage custom quizzes, and vote in live surveys.
+                  <strong className="text-white">Admin Studio:</strong> Add
+                  topics, seed/import question sets, create live surveys, and
+                  assign topic focus per employee.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-amber-400" />
                 <span>
-                  <strong className="text-white">Practice Focused:</strong> Built
-                  purely for training &amp; skill mastery (no certificates
-                  issued).
+                  <strong className="text-white">Employee Practice:</strong>{" "}
+                  Topic-wise quizzes, live writing rubric, custom quiz builder,
+                  and live survey polls (no certificates).
                 </span>
               </li>
             </ul>
           </div>
 
+          {/* MongoDB Atlas Status */}
           <div className="mt-8 rounded-2xl border border-slate-700 bg-slate-800/80 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Quick Demo Access
-            </p>
-            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin("emp@oe.local", "emp123")}
-                className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-500"
-              >
-                Demo Employee Login
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickDemoLogin("admin@oe.local", "admin123")
-                }
-                className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
-              >
-                Demo Admin Login
-              </button>
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                MongoDB Atlas Status
+              </p>
+              {health.checked && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    health.ok
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-500/20 text-amber-300"
+                  }`}
+                >
+                  {health.ok ? "Connected" : "Setup Needed"}
+                </span>
+              )}
             </div>
-            <p className="mt-2 text-[11px] text-slate-400">
-              Employee: <code className="text-slate-200">emp@oe.local</code> /{" "}
-              <code className="text-slate-200">emp123</code> · Admin:{" "}
-              <code className="text-slate-200">admin@oe.local</code> /{" "}
-              <code className="text-slate-200">admin123</code>
-            </p>
+
+            {!health.checked ? (
+              <p className="mt-2 text-xs text-slate-400">
+                Checking Atlas connection...
+              </p>
+            ) : health.ok ? (
+              <p className="mt-2 text-xs text-slate-300">
+                Database ready · {health.counts?.users ?? 0} users ·{" "}
+                {health.counts?.topics ?? 0} topics ·{" "}
+                {health.counts?.questions ?? 0} questions ·{" "}
+                {health.counts?.surveys ?? 0} surveys
+              </p>
+            ) : (
+              <div className="mt-2 space-y-1 text-[11px] text-amber-200">
+                <p>{health.error}</p>
+                <p className="text-slate-400">
+                  Update <code className="text-slate-200">.env.local</code> with
+                  your Atlas <code className="text-slate-200">MONGODB_URI</code>
+                  , then optionally run{" "}
+                  <code className="text-slate-200">npm run seed</code>.
+                </p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -201,7 +265,7 @@ export default function AuthPortal({
                   Welcome Back
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Sign in with your Email or Employee/Admin ID.
+                  Sign in with your registered Email or Employee/Admin ID.
                 </p>
               </div>
 
@@ -239,19 +303,20 @@ export default function AuthPortal({
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800"
+                disabled={submitting}
+                className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
               >
-                Sign In to Platform →
+                {submitting ? "Signing In..." : "Sign In to Platform →"}
               </button>
             </form>
           ) : (
             <form onSubmit={handleRegister} className="mt-6 space-y-4">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
-                  Create Account
+                  Create Account in MongoDB Atlas
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Register as an Employee (User) or Training Admin.
+                  Register as an Employee (User) or Admin / Trainer.
                 </p>
               </div>
 
@@ -354,9 +419,12 @@ export default function AuthPortal({
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700"
+                disabled={submitting}
+                className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
               >
-                Register &amp; Enter Platform →
+                {submitting
+                  ? "Creating Account..."
+                  : "Register & Enter Platform →"}
               </button>
             </form>
           )}

@@ -18,7 +18,6 @@ export interface AppUser {
   employeeId: string;
   department: string;
   role: UserRole;
-  password: string;
   assignedTopicIds?: string[];
   createdAt: string;
 }
@@ -207,4 +206,18 @@ export interface PlatformSettings {
   shuffleQuestions: boolean;
   shuffleOptions: boolean;
   allowLiveHintsInPractice: boolean;
+}
+
+export interface BootstrapPayload {
+  user: AppUser;
+  settings: PlatformSettings;
+  topics: OeTopic[];
+  mcqs: McqQuestion[];
+  writingPrompts: WritingPrompt[];
+  surveys: LiveSurveyQuestion[];
+  surveyResponses: LiveSurveyResponse[];
+  attempts: AttemptRecord[];
+  presets: EmployeeQuizPreset[];
+  topicWrites: TopicWriteSubmission[];
+  users: AppUser[];
 }
